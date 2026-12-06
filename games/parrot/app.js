@@ -70,6 +70,23 @@
   var ANGER_AUTO_MS = 10 * 60 * 1000;
   var STORAGE_KEY = "parrot-garden-score-v1";
 
+  // 每超过 100 分（101、201、301……）要选一家商店
+  var SHOP_STEP = 100;
+  var SHOPS = [
+    { id: "burger", name: "汉堡店" },
+    { id: "bakery", name: "面包店" },
+    { id: "library", name: "图书馆" },
+    { id: "market", name: "超市" },
+    { id: "station", name: "火车站" }
+  ];
+
+  function shopName(id) {
+    for (var s = 0; s < SHOPS.length; s++) {
+      if (SHOPS[s].id === id) return SHOPS[s].name;
+    }
+    return "";
+  }
+
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // ---------------------------------------------------------------- renderer
@@ -640,6 +657,153 @@
     }
   }
 
+  // ---------------------------------------------------------------- 商店与建筑
+  // 商店会一座座建在草地后侧，不挡住乐乐和池塘
+  var SHOP_SPOTS = [
+    { x: -6.9, z: -5.0 },
+    { x: -2.7, z: -5.6 },
+    { x: 1.9, z: -5.4 },
+    { x: 6.0, z: -4.9 },
+    { x: -5.0, z: -8.2 },
+    { x: -0.6, z: -8.7 },
+    { x: 3.9, z: -8.4 },
+    { x: -8.4, z: -2.0 },
+    { x: 8.1, z: -2.2 },
+    { x: 0.4, z: -10.4 },
+    { x: -3.6, z: -10.6 },
+    { x: 5.5, z: -10.4 }
+  ];
+
+  var shopGroup = new THREE.Group();
+  world.add(shopGroup);
+
+  function shopMat(color) {
+    return mat(color, { roughness: 0.72 });
+  }
+
+  // 每种商店有自己的颜色和招牌颜色
+  function makeShop(id) {
+    var g = new THREE.Group();
+    var wallColor = 0xf6efe2;
+    var roofColor = 0xcf6a52;
+    var signColor = 0xfff2bf;
+
+    if (id === "burger") {
+      wallColor = 0xf6d9a0;
+      roofColor = 0xd8613f;
+      signColor = 0xffe08a;
+    } else if (id === "bakery") {
+      wallColor = 0xf7e6cc;
+      roofColor = 0xc98a52;
+      signColor = 0xffd9a8;
+    } else if (id === "library") {
+      wallColor = 0xdfe7f2;
+      roofColor = 0x6d86a8;
+      signColor = 0xcfe0f5;
+    } else if (id === "market") {
+      wallColor = 0xb9e3c4;
+      roofColor = 0x4f9f68;
+      signColor = 0xd3f5dc;
+    } else if (id === "station") {
+      wallColor = 0xe6e2f2;
+      roofColor = 0x7f74b5;
+      signColor = 0xe5ddff;
+    }
+
+    // 房子的墙
+    var body = mesh(new THREE.BoxGeometry(1.5, 1.05, 1.15), shopMat(wallColor), g);
+    body.position.y = 0.52;
+
+    // 轻轻斜着的屋顶
+    var roof = mesh(new THREE.ConeGeometry(1.18, 0.62, 4), shopMat(roofColor), g);
+    roof.rotation.y = Math.PI / 4;
+    roof.position.y = 1.36;
+
+    // 屋顶上的招牌
+    var sign = mesh(new THREE.BoxGeometry(1.05, 0.22, 0.1), shopMat(signColor), g);
+    sign.position.set(0, 1.06, 0.63);
+    sign.castShadow = false;
+
+    // 门
+    var doorMat = shopMat(0x8a5a3c);
+    var door = mesh(new THREE.BoxGeometry(0.34, 0.55, 0.06), doorMat, g);
+    door.position.set(0, 0.28, 0.6);
+
+    // 窗（每种店窗子颜色也不同）
+    var winColor = id === "library" ? 0xbcd7f5 : 0xffe9a8;
+    var winMat = shopMat(winColor);
+    for (var wi = 0; wi < 2; wi++) {
+      var win = mesh(new THREE.BoxGeometry(0.26, 0.28, 0.05), winMat, g);
+      win.position.set(wi === 0 ? -0.48 : 0.48, 0.56, 0.6);
+      win.castShadow = false;
+    }
+
+    // 汉堡店：门口加一个汉堡招牌
+    if (id === "burger") {
+      var bun = sphere(0.2, shopMat(0xe0a351), g, 14);
+      bun.position.set(0, 1.78, 0);
+      bun.scale.set(1.3, 0.6, 1.3);
+      var patty = mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.08, 14), shopMat(0x7d4a2a), g);
+      patty.position.set(0, 1.7, 0);
+    }
+
+    // 面包店：门口一根黑白条纹柱子
+    if (id === "bakery") {
+      var pole = mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.0, 8), shopMat(0xc4503f), g);
+      pole.position.set(0.82, 0.5, 0.5);
+      var poleTop = sphere(0.12, shopMat(0xffffff), g, 10);
+      poleTop.position.set(0.82, 1.02, 0.5);
+    }
+
+    // 图书馆：墙上加一排书
+    if (id === "library") {
+      var bookColors = [0xd85a52, 0x4f8fd0, 0x5aa36a, 0xd9a93c];
+      for (var bi = 0; bi < 4; bi++) {
+        var book = mesh(
+          new THREE.BoxGeometry(0.1, 0.24, 0.06),
+          shopMat(bookColors[bi]),
+          g
+        );
+        book.position.set(-0.18 + bi * 0.12, 1.18, 0.61);
+        book.castShadow = false;
+      }
+    }
+
+    // 超市：门口放小篮子
+    if (id === "market") {
+      var basket = mesh(new THREE.BoxGeometry(0.34, 0.16, 0.24), shopMat(0xd2a24a), g);
+      basket.position.set(0.62, 0.08, 0.72);
+    }
+
+    // 火车站：加一个小钟
+    if (id === "station") {
+      var clock = mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 16), shopMat(0xffffff), g);
+      clock.rotation.x = Math.PI / 2;
+      clock.position.set(0, 1.45, 0.52);
+      var clockHand = mesh(new THREE.BoxGeometry(0.02, 0.12, 0.02), shopMat(0x3a4148), g);
+      clockHand.position.set(0, 1.49, 0.56);
+    }
+
+    return g;
+  }
+
+  function rebuildShops() {
+    while (shopGroup.children.length) {
+      var old = shopGroup.children.pop();
+      if (old.geometry) old.geometry.dispose();
+      if (old.material) old.material.dispose();
+      shopGroup.remove(old);
+    }
+
+    for (var i = 0; i < state.shops.length; i++) {
+      var spot = SHOP_SPOTS[i % SHOP_SPOTS.length];
+      var shop = makeShop(state.shops[i].id);
+      shop.position.set(spot.x, GROUND_Y, spot.z);
+      shop.rotation.y = i % 2 === 0 ? 0.12 : -0.12;
+      shopGroup.add(shop);
+    }
+  }
+
   // ---------------------------------------------------------------- particles
   var particles = [];
   var heartGeo = new THREE.SphereGeometry(0.1, 10, 8);
@@ -743,6 +907,12 @@
     angerStartedAt: null,
     // 只记“已经喂掉几条鱼”，能赚到几条直接从分数算
     fishEaten: 0,
+    // 已经为几个 100 分档选过商店（0 表示还没选过）
+    shopTier: 0,
+    // 已经建好的商店，例如 [{ slot: 1, id: "burger" }]
+    shops: [],
+    // 商店选了以后，乐乐的外观从白色的 0 分重新长
+    visualBase: 0,
     pats: 0,
     lastInteraction: 0,
     actionTimer: 0,
@@ -789,6 +959,33 @@
     return Math.round(clamp(lv, 0, LEVEL_COLORS.length - 1));
   }
 
+  // 乐乐现在该长成什么样：选了商店之后从白色重新长，但分数本身不变
+  function visualScore() {
+    return Math.max(0, state.score - state.visualBase);
+  }
+
+  function visualLevelIndex() {
+    return levelIndexFromScore(visualScore());
+  }
+
+  // 当前 100 分档：101~200 是第 1 档，201~300 是第 2 档……
+  function shopTierFromScore() {
+    return Math.floor(Math.max(0, state.score - 1) / SHOP_STEP);
+  }
+
+  // 分数超过了 100 的整数倍，但还没为这一档选商店
+  function shopDue() {
+    return shopTierFromScore() > state.shopTier;
+  }
+
+  function shopCount(id) {
+    var n = 0;
+    for (var i = 0; i < state.shops.length; i++) {
+      if (state.shops[i].id === id) n++;
+    }
+    return n;
+  }
+
   // 同一种颜色里，分数越高，宠物越大
   function sizeFromScore(score) {
     var maxScore = LEVEL_COLORS.length * SCORE_PER_LEVEL - 0.001;
@@ -814,7 +1011,10 @@
           mode: state.mode,
           reviving: state.reviving,
           reviveProgress: state.reviveProgress,
-          fishEaten: state.fishEaten
+          fishEaten: state.fishEaten,
+          shopTier: state.shopTier,
+          shops: state.shops,
+          visualBase: state.visualBase
         })
       );
     } catch (err) {
@@ -839,6 +1039,21 @@
       // 这样 30 分就一定对应 3 条鱼，不会因为旧数据而过期。
       if (typeof data.fishEaten === "number") {
         state.fishEaten = Math.round(clamp(data.fishEaten, 0, MAX_FISH));
+      }
+      if (typeof data.shopTier === "number") {
+        state.shopTier = Math.max(0, Math.floor(data.shopTier));
+      }
+      if (typeof data.visualBase === "number") {
+        state.visualBase = Math.max(0, data.visualBase);
+      }
+      if (Object.prototype.toString.call(data.shops) === "[object Array]") {
+        state.shops = [];
+        for (var si = 0; si < data.shops.length; si++) {
+          var one = data.shops[si];
+          if (one && typeof one.id === "string" && shopName(one.id)) {
+            state.shops.push({ slot: state.shops.length + 1, id: one.id });
+          }
+        }
       }
     } catch (err) {
       /* 数据坏了就从头开始 */
@@ -865,12 +1080,12 @@
       return;
     }
 
-    var lv = LEVEL_COLORS[levelIndexFromScore(state.score)];
+    var lv = LEVEL_COLORS[visualLevelIndex()];
     bodyMat.color.setHex(lv.hex);
     wingMat.color.setHex(lightenHex(lv.hex));
     shadeMat.color.setHex(darkenHex(lv.hex));
     tailMat.color.setHex(lightenHex(lv.hex));
-    parrot.userData.targetScale = sizeFromScore(state.score);
+    parrot.userData.targetScale = sizeFromScore(visualScore());
   }
 
   function renderHud() {
@@ -901,16 +1116,154 @@
       return;
     }
 
-    var lv = levelIndexFromScore(state.score);
-    var within = Math.max(0, state.score) % SCORE_PER_LEVEL;
+    var score = visualScore();
+    var lv = visualLevelIndex();
+    var within = score % SCORE_PER_LEVEL;
     levelEl.textContent = LEVEL_COLORS[lv].name;
     scoreEl.textContent = state.score + " 分";
     fill.style.width = ((within / SCORE_PER_LEVEL) * 100).toFixed(1) + "%";
-    hint.textContent =
-      state.score <= 0
-        ? "做一件好事，我就会长大"
-        : "再攒 " + (SCORE_PER_LEVEL - within) + " 分就换颜色";
+
+    if (shopDue()) {
+      hint.textContent = "先去选一家商店，才能继续加减分";
+    } else if (score <= 0) {
+      hint.textContent = "做一件好事，我就会长大";
+    } else {
+      hint.textContent = "再攒 " + (SCORE_PER_LEVEL - within) + " 分就换颜色";
+    }
     updatePondHud();
+  }
+
+  // ---------------------------------------------------------------- 商店弹窗
+  var shopDialog = document.getElementById("shop-dialog");
+  var shopLockHint = document.getElementById("shop-lock-hint");
+  var shopListEl = document.getElementById("shop-list");
+
+  function buildShopList() {
+    if (!shopListEl) return;
+    shopListEl.textContent = "";
+
+    for (var i = 0; i < SHOPS.length; i++) {
+      (function (shop) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "shop-choice shop-" + shop.id;
+        btn.setAttribute("data-shop", shop.id);
+
+        var icon = document.createElement("span");
+        icon.className = "shop-choice-icon";
+        icon.setAttribute("aria-hidden", "true");
+        // 每种商店用不同的简单图形：房子 + 专属标记
+        icon.innerHTML =
+          shop.id === "burger"
+            ? '<svg viewBox="0 0 32 32"><path d="M6 13h20M7 18h18M8 23h16"/><path d="M6 13c0-4 4-6 10-6s10 2 10 6"/><path d="M8 23c0 2 3 3 8 3s8-1 8-3"/></svg>'
+            : shop.id === "bakery"
+            ? '<svg viewBox="0 0 32 32"><path d="M5 23h22"/><path d="M7 23V12c4-4 14-4 18 0v11"/><path d="M12 10v13M16 9v14M20 10v13"/></svg>'
+            : shop.id === "library"
+            ? '<svg viewBox="0 0 32 32"><path d="M6 6h8v20H6zM18 6h8v20h-8z"/><path d="M9 11h2M21 11h2M9 16h2M21 16h2"/></svg>'
+            : shop.id === "market"
+            ? '<svg viewBox="0 0 32 32"><path d="M6 11h20l-2 15H8L6 11Z"/><path d="M11 11V9a5 5 0 0 1 10 0v2"/></svg>'
+            : '<svg viewBox="0 0 32 32"><rect x="6" y="9" width="20" height="14" rx="3"/><path d="M6 16h20M12 9v14M20 9v14"/><path d="M3 25h26"/></svg>';
+
+        var name = document.createElement("span");
+        name.className = "shop-choice-name";
+        name.textContent = shop.name;
+
+        var count = document.createElement("span");
+        count.className = "shop-choice-count";
+        var n = shopCount(shop.id);
+        count.textContent = n > 0 ? "已经有 " + n + " 家" : "还没建过";
+        btn.appendChild(icon);
+        btn.appendChild(name);
+        btn.appendChild(count);
+        btn.addEventListener("click", function () {
+          chooseShop(shop.id);
+        });
+
+        shopListEl.appendChild(btn);
+      })(SHOPS[i]);
+    }
+  }
+
+  function showShopDialog() {
+    if (!shopDialog) return;
+    buildShopList();
+    shopDialog.hidden = false;
+    updateLockUI();
+  }
+
+  function hideShopDialog() {
+    if (!shopDialog) return;
+    shopDialog.hidden = true;
+  }
+
+  // 选了商店：分数不变，乐乐从白色重新长，商店建到草地上
+  function chooseShop(id) {
+    if (!shopName(id)) return false;
+
+    var visitedShop = state.shops.length === 0;
+
+    state.shops.push({ slot: state.shops.length + 1, id: id });
+    state.shopTier = shopTierFromScore();
+    state.visualBase = state.score;
+
+    save();
+    applyAppearance();
+    renderHud();
+    rebuildShops();
+    hideShopDialog();
+    updateLockUI();
+
+    say(
+      visitedShop
+        ? "第一家" + shopName(id) + "开张啦！我又变回小乐乐了"
+        : "又开了一家" + shopName(id) + "，真热闹",
+      4200
+    );
+    chirp([620, 780, 940]);
+    spawn("sparkle", 14);
+
+    return true;
+  }
+
+  // 商店没选时，最后一页的所有按钮都点不了
+  function updateLockUI() {
+    var locked = shopDue();
+    document.body.classList.toggle("is-shop-locked", locked);
+
+    if (shopLockHint) shopLockHint.hidden = !locked;
+
+    var scoreButtons = document.querySelectorAll(".score-button");
+    for (var i = 0; i < scoreButtons.length; i++) {
+      scoreButtons[i].disabled = locked;
+    }
+    var careButtons = document.querySelectorAll(".care-button");
+    for (var j = 0; j < careButtons.length; j++) {
+      careButtons[j].disabled = locked;
+    }
+    var moveButtons = document.querySelectorAll(".move-button");
+    for (var k = 0; k < moveButtons.length; k++) {
+      moveButtons[k].disabled = locked;
+    }
+
+    // 锁住时让“去选商店”按钮跳一下，告诉小朋友该点哪里
+    var openBtn = document.getElementById("shop-open");
+    if (openBtn) openBtn.classList.toggle("is-calling", locked);
+  }
+
+  var shopCloseButton = document.getElementById("shop-close");
+  if (shopCloseButton) {
+    shopCloseButton.addEventListener("click", function () {
+      hideShopDialog();
+      say("想好再点“去选商店”就行，我在这里等你", 3200);
+    });
+  }
+
+  var shopOpenButton = document.getElementById("shop-open");
+  if (shopOpenButton) {
+    shopOpenButton.addEventListener("click", function () {
+      showShopDialog();
+      dismissHint();
+    });
   }
 
   // ---------------------------------------------------------------- 点错了，加回来
@@ -961,6 +1314,15 @@
 
   function changeScore(delta, options) {
     var opts = options || {};
+
+    // 超过 100 分但还没选商店时，所有加减分都先挡住
+    if (shopDue()) {
+      if (!opts.silent) {
+        showShopDialog();
+        say("先去选一家商店，才能继续哦", 3000);
+      }
+      return false;
+    }
 
     // 蛋和刚孵出来的生病阶段，加分都记在“复活进度”上
     if (state.reviving) {
@@ -1370,10 +1732,17 @@
   var moveRightBtn = document.getElementById("move-right");
 
   function canMove() {
-    return state.mode !== "egg";
+    return state.mode !== "egg" && !shopDue();
   }
 
   function setDirection(axis, value) {
+    if (shopDue()) {
+      if (value !== 0) {
+        say("先去选一家商店，我才能继续飞", 3000);
+        showShopDialog();
+      }
+      return;
+    }
     if (!canMove()) {
       if (value !== 0) say("我还是一颗蛋，动不了……先做好事让我回来", 3000);
       return;
@@ -1706,6 +2075,13 @@
 
     fish.dragging = false;
 
+    if (shopDue()) {
+      say("先去选一家商店，再来喂我哦", 3200);
+      showShopDialog();
+      fish.group.position.set(POND.x, GROUND_Y + 0.16, POND.z);
+      return;
+    }
+
     var beakPos = new THREE.Vector3();
     beakGroup.getWorldPosition(beakPos);
 
@@ -1886,6 +2262,8 @@
   load();
   applyAppearance();
   renderHud();
+  rebuildShops();
+  updateLockUI();
 
   // 名字统一从这里来
   var nameEl = document.getElementById("pet-name");
@@ -1901,10 +2279,17 @@
       say("我还在蛋里……做好事我就会回来", 4200);
     } else if (state.mode === "sick") {
       say("我有点没精神……做好事我就会好起来", 4200);
+    } else if (shopDue()) {
+      say("超过 100 分啦！先选一家商店吧", 4200);
     } else {
       say("你好，我是" + PET_NAME + "！");
     }
   }, 320);
+
+  // 超过 100 分但还没选商店时，打开页面就把商店弹出来
+  if (shopDue()) {
+    window.setTimeout(showShopDialog, 520);
+  }
 
   // 提示看一会儿就收起来，不要挡住小鹦鹉
   window.setTimeout(dismissHint, 6000);
@@ -1945,6 +2330,27 @@
     },
     startAnger: startAnger,
     calmDown: calmDown,
+    // 商店相关（测试 / 以后加功能时用）
+    chooseShop: chooseShop,
+    showShop: showShopDialog,
+    getShop: function () {
+      return {
+        due: shopDue(),
+        tier: state.shopTier,
+        currentTier: shopTierFromScore(),
+        shops: state.shops.slice(),
+        visualBase: state.visualBase,
+        visualScore: visualScore()
+      };
+    },
+    // 乐乐“看起来”是第几种颜色（选了商店后从白色重新长）
+    getVisual: function () {
+      return {
+        level: LEVEL_COLORS[visualLevelIndex()].name,
+        score: visualScore(),
+        size: sizeFromScore(visualScore())
+      };
+    },
     // 测试 / 以后加功能时用：press("x", -1)、press("z", 1)
     press: setDirection,
     release: function () {
